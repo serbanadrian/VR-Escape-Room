@@ -52,6 +52,7 @@ const puzzles = {
 
 const locations = [
   { id: 'terminal', title: 'Lecture display', u: .831, v: .464, shape: 'box' },
+  { id: 'reader', title: 'RFID reader', anchor: 'terminal' },
   { id: 'card', title: 'Window station', u: .241, v: .460, shape: 'octahedron' },
   { id: 'identity', title: 'Conference table', u: .432, v: .759, shape: 'dodecahedron' },
   { id: 'cipher', title: 'Storage cabinet', u: .621, v: .492, shape: 'icosahedron' },
@@ -86,6 +87,11 @@ let memoryTimer = null;
 let yaw = 0;
 let pitch = 0;
 let drag = null;
+let devices;
+let deviceView = null;
+let scanInProgress = false;
+let exitSignal = 'locked';
+const feedback = byId('device-feedback');
 
 function timeLabel(ms) {
   const seconds = Math.floor(ms / 1000);
@@ -103,7 +109,7 @@ function updateEvidence() {
     const done = state.solved.has(id) || state.inventory.has(id);
     button.classList.toggle('collected', done);
     button.setAttribute('aria-label', button.textContent + (done ? (puzzles[id] ? ', solved' : ', collected') : ''));
-    ring.setAttribute('material', 'color', done ? '#b7e7cd' : '#73e9ed');
+    if (ring) ring.setAttribute('material', 'color', done ? '#b7e7cd' : '#73e9ed');
   }
   byId('progress').textContent = state.solved.size + ' / ' + orderedPuzzles.length;
   byId('objective').textContent = state.solved.size === orderedPuzzles.length
@@ -157,9 +163,9 @@ function renderItem(id) {
   const owned = state.inventory.has(id);
   const selected = state.selected === id;
   objectContent.innerHTML = `
-    <img class="object-image" src="assets/${item.image}" alt="" width="120" height="120">
     <p class="readout">${item.detail}</p>
     <p>${item.use}</p>`;
+  addInspection(objectContent, item);
   objectContent.append(makeButton(owned ? (selected ? 'Deselect item' : 'Select item') : 'Collect item', () => {
     if (owned) {
       state.selected = selected ? null : id;
@@ -257,10 +263,7 @@ function renderTerminal() {
       return;
     }
     objectContent.append(makeButton('Present selected card', () => {
-      if (!state.inventory.has('card') || state.selected !== 'card') return;
-      state.authenticated = true;
-      renderPuzzle('terminal');
-      byId('answer-input').focus();
+      presentCard();
     }));
     return;
   }
@@ -382,6 +385,8 @@ function renderPuzzle(id) {
 
 function openObject(id, fromInventory = false) {
   stopDrag();
+  devices?.hover(null);
+  showDeviceFeedback('');
   stopMemoryPlayback();
   activeObject = id;
   const puzzle = puzzles[id];
@@ -409,6 +414,7 @@ function closeObject(event) {
 function renderCode(message = '') {
   byId('code-display').textContent = [...state.code.padEnd(4, '·')].join(' ');
   byId('keypad-status').textContent = message;
+  if (deviceView) showDeviceFeedback(message || 'Enter the four-digit override code.');
 }
 
 function keypadGuidance() {
@@ -418,12 +424,13 @@ function keypadGuidance() {
 
 function openKeypad() {
   stopDrag();
-  state.code = '';
+  if (!deviceView) state.code = '';
   renderCode(keypadGuidance());
   keypad.showModal();
 }
 
 function pressKey(key) {
+  exitSignal = 'locked';
   if (key === 'Clear') state.code = '';
   else if (key === '⌫') state.code = state.code.slice(0, -1);
   else if (state.code.length < 4) state.code += key;
@@ -434,20 +441,24 @@ function unlock() {
   if (state.phase !== 'playing') return;
   const guidance = keypadGuidance();
   if (guidance) {
+    exitSignal = 'locked';
     renderCode(guidance);
     return;
   }
   if (state.code.length !== 4) {
+    exitSignal = 'short';
     renderCode('Enter all four digits.');
     return;
   }
   if (state.code !== orderedPuzzles.map(([, puzzle]) => puzzle.digit).join('')) {
     state.attempts++;
     state.code = '';
+    exitSignal = 'denied';
     renderCode('Access denied. Check the fragment order and try again.');
     return;
   }
   state.phase = 'won';
+  exitSignal = 'accepted';
   const elapsed = timeLabel(performance.now() - state.startTime);
   byId('timer').textContent = elapsed;
   byId('completion-time').textContent = elapsed;
@@ -457,7 +468,108 @@ function unlock() {
   byId('lock-state').textContent = '● Exit unlocked';
   byId('lock-state').classList.add('unlocked');
   keypad.close();
+  leaveKeypadView(false);
   victory.showModal();
+}
+
+function showDeviceFeedback(message) {
+  if (feedback.textContent !== message) feedback.textContent = message;
+  feedback.hidden = !message;
+}
+
+function presentCard() {
+  if (scanInProgress) return;
+  const inTerminal = objectDialog.open && activeObject === 'terminal';
+  const notify = inTerminal ? objectStatus : showDeviceFeedback;
+  if (state.authenticated) {
+    notify('Card accepted. Open the lecture display to continue.');
+    return;
+  }
+  if (state.selected !== 'card' || !state.inventory.has('card')) {
+    notify(state.inventory.has('card') ? 'Select the staff access card from inventory.' : 'Find the staff access card at the window station.');
+    return;
+  }
+  notify('Scanning staff access card…');
+  scanInProgress = true;
+  devices.beginScan(() => {
+    scanInProgress = false;
+    state.authenticated = true;
+    if (objectDialog.open && activeObject === 'terminal') {
+      renderPuzzle('terminal');
+      byId('answer-input').focus();
+    } else if (!objectDialog.open && !keypad.open && !deviceView) {
+      showDeviceFeedback('Card accepted. Open the lecture display to continue.');
+    }
+  });
+}
+
+function focusKeypad(point) {
+  if (deviceView) return;
+  stopDrag();
+  devices.hover(null);
+  deviceView = { yaw, pitch, fov: room.camera.fov };
+  yaw = Math.atan2(-point.x, -point.z);
+  pitch = Math.asin(point.y / point.length());
+  state.code = '';
+  exitSignal = 'locked';
+  room.classList.add('device-focused');
+  byId('device-controls').hidden = false;
+  updateFocusProjection();
+  applyView();
+  projectMarkers();
+  renderCode(keypadGuidance());
+  byId('leave-device').focus();
+}
+
+function updateFocusProjection() {
+  if (!deviceView) return;
+  const aspect = room.clientWidth / room.clientHeight;
+  // Keep the complete keypad in frame on narrow portrait screens.
+  room.camera.fov = Math.max(12, 2 * Math.atan(.62 / (2 * deviceLayout.exit.radius * aspect)) * 180 / Math.PI);
+  room.camera.updateProjectionMatrix();
+}
+
+function leaveKeypadView(restoreFocus = true) {
+  if (!deviceView) return;
+  ({ yaw, pitch } = deviceView);
+  room.camera.fov = deviceView.fov;
+  room.camera.updateProjectionMatrix();
+  deviceView = null;
+  room.classList.remove('device-focused');
+  byId('device-controls').hidden = true;
+  showDeviceFeedback('');
+  devices.hover(null);
+  applyView();
+  projectMarkers();
+  if (restoreFocus) markers.find(({ id }) => id === 'exit').button.focus({ preventScroll: true });
+}
+
+function useKey(key) {
+  if (key === 'Submit') unlock();
+  else pressKey(key);
+}
+
+function updateDevices(now) {
+  const solved = state.solved.has('terminal');
+  const authenticated = state.authenticated;
+  const ready = state.solved.size === orderedPuzzles.length;
+  const terminalColor = authenticated ? '#83f4b4' : '#ff7777';
+  const exitStates = {
+    locked: [ready ? 'AWAITING CODE' : 'FRAGMENTS ' + state.solved.size + '/4', ready ? '#ffcf8c' : '#ff7777'],
+    short: ['ENTER FOUR DIGITS', '#ffcf8c'],
+    denied: ['ACCESS DENIED', '#ff7777'],
+    accepted: ['EXIT UNLOCKED', '#83f4b4']
+  };
+  const [exit, exitColor] = exitStates[exitSignal];
+  devices.update(now, {
+    digits: [...state.code.padEnd(4, '·')].join(' '), exit, exitColor,
+    terminalLines: solved ? ['CALIBRATION COMPLETE', 'FRAGMENT 02 RECORDED']
+      : authenticated ? ['CARD ACCEPTED', '4  7  13  22  34  ?', 'SELECT TO RESPOND']
+      : ['ACCESS DENIED', 'PRESENT STAFF CARD'],
+    terminalColor,
+    terminalBackground: solved ? '#15382d' : authenticated ? '#10313a' : '#281b24',
+    reader: authenticated ? 'ACCEPTED' : state.selected === 'card' ? 'TAP TO SCAN' : 'RFID READER'
+  });
 }
 
 function applyView() {
@@ -468,10 +580,15 @@ function stopDrag() {
   const pointer = drag?.id;
   drag = null;
   if (pointer !== undefined && room.hasPointerCapture(pointer)) room.releasePointerCapture(pointer);
-  room.classList.remove('dragging');
+  room.classList.remove('dragging', 'device-hover');
 }
 
 function startGame() {
+  leaveKeypadView(false);
+  devices.reset();
+  scanInProgress = false;
+  exitSignal = 'locked';
+  showDeviceFeedback('');
   stopMemoryPlayback();
   stopDrag();
   activeObject = null;
@@ -504,57 +621,41 @@ function panoramaPoint(u, v, radius) {
   );
 }
 
-function createKeypadModel() {
-  const model = document.createElement('a-entity');
-  const housing = document.createElement('a-box');
-  housing.setAttribute('scale', '.135 .17 .04');
-  housing.setAttribute('material', 'shader: flat; color: #172630');
-  model.append(housing);
-  for (let index = 0; index < 12; index++) {
-    const key = document.createElement('a-box');
-    key.setAttribute('position', {
-      x: (index % 3 - 1) * .033,
-      y: (.5 - Math.floor(index / 3)) * .032,
-      z: .025
-    });
-    key.setAttribute('scale', '.021 .021 .012');
-    key.setAttribute('material', 'shader: flat; color: #ffcf8c');
-    model.append(key);
-  }
-  return model;
+function devicePoint(location, label = false) {
+  const cfg = deviceLayout[location.id];
+  const anchor = location.anchor ? locations.find(({ id }) => id === location.anchor) : location;
+  return panoramaPoint(anchor.u + cfg.du, anchor.v + cfg.dv + (label ? cfg.labelOffset : 0), cfg.radius);
 }
 
 function createMarker(item) {
-  const isExit = item.id === 'exit';
-  const color = isExit ? '#ffcf8c' : '#73e9ed';
-  const point = panoramaPoint(item.u, item.v, 5);
-  const entity = document.createElement('a-entity');
-  const ring = document.createElement('a-ring');
-  ring.setAttribute('radius-inner', .095);
-  ring.setAttribute('radius-outer', .108);
-  ring.setAttribute('material', 'shader: flat; color: ' + color + '; transparent: true; opacity: 0.85');
-  if (!reducedMotion.matches) {
-    ring.setAttribute('animation', 'property: material.opacity; from: 0.45; to: 0.95; dur: 1350; dir: alternate; loop: true; easing: easeInOutSine');
-  }
-  const shape = isExit ? createKeypadModel() : document.createElement('a-' + item.shape);
-  if (!isExit) {
-    shape.setAttribute('scale', '.105 .105 .105');
+  const isDevice = Boolean(deviceLayout[item.id]);
+  const point = isDevice ? devicePoint(item, true) : panoramaPoint(item.u, item.v, 5);
+  let ring;
+  let entity;
+  if (!isDevice) {
+    entity = document.createElement('a-entity');
+    entity.setAttribute('position', point);
+    ring = document.createElement('a-ring');
+    ring.setAttribute('radius-inner', .085);
+    ring.setAttribute('radius-outer', .098);
+    ring.setAttribute('material', 'shader: flat; color: #73e9ed; transparent: true; opacity: 0.72');
+    const shape = document.createElement('a-' + item.shape);
+    shape.setAttribute('scale', '.098 .098 .098');
     shape.setAttribute('radius', .65);
-    shape.setAttribute('material', 'shader: flat; color: ' + color + '; wireframe: true');
+    shape.setAttribute('material', 'shader: flat; color: #73e9ed; wireframe: true');
     if (!reducedMotion.matches) {
-      shape.setAttribute('animation', 'property: rotation; from: 18 0 12; to: 18 360 12; dur: 6200; loop: true; easing: linear');
+      shape.setAttribute('animation', 'property: rotation; from: 18 0 12; to: 18 360 12; dur: 7400; loop: true; easing: linear');
+      entity.setAttribute('animation__hover', 'property: scale; to: 1.22 1.22 1.22; dur: 150; startEvents: highlight');
+      entity.setAttribute('animation__rest', 'property: scale; to: 1 1 1; dur: 150; startEvents: restore');
     }
+    entity.append(ring, shape);
+    room.append(entity);
+    const { Matrix4, Vector3 } = AFRAME.THREE;
+    entity.object3D.quaternion.setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), point, new Vector3(0, 1, 0)));
   }
-  entity.setAttribute('position', point);
-  entity.append(ring, shape);
-  room.append(entity);
-  // Aim the front of the marker at the camera before A-Frame applies position.
-  const { Matrix4, Vector3 } = AFRAME.THREE;
-  const orientation = new Matrix4().lookAt(new Vector3(), point, new Vector3(0, 1, 0));
-  entity.object3D.quaternion.setFromRotationMatrix(orientation);
 
   const button = document.createElement('button');
-  button.className = isExit ? 'hotspot exit' : 'hotspot';
+  button.className = ['hotspot', isDevice && 'device-label', item.id === 'exit' && 'exit'].filter(Boolean).join(' ');
   button.type = 'button';
   button.hidden = true;
   const label = document.createElement('span');
@@ -563,18 +664,24 @@ function createMarker(item) {
   button.append(label);
   button.addEventListener('click', () => {
     if (state.phase !== 'playing') return;
-    if (isExit) openKeypad();
+    if (item.id === 'exit') focusKeypad(devicePoint(item));
+    else if (item.id === 'reader') presentCard();
     else openObject(item.id);
   });
-  const highlight = () => entity.setAttribute('scale', '1.18 1.18 1.18');
-  const restore = () => entity.setAttribute('scale', '1 1 1');
-  button.addEventListener('pointerenter', highlight);
-  button.addEventListener('pointerleave', restore);
-  button.addEventListener('focus', highlight);
-  button.addEventListener('blur', restore);
+  if (entity) {
+    const mark = (active) => {
+      if (reducedMotion.matches) entity.setAttribute('scale', active ? '1.22 1.22 1.22' : '1 1 1');
+      else entity.emit(active ? 'highlight' : 'restore', null, false);
+    };
+    button.addEventListener('pointerenter', () => mark(true));
+    button.addEventListener('pointerleave', () => mark(false));
+    button.addEventListener('focus', () => mark(true));
+    button.addEventListener('blur', () => mark(false));
+  }
   byId('hotspots').append(button);
   return { id: item.id, point, button, ring };
 }
+
 
 // Project the labels from the same points as the 3D markers for crisp text
 // and mouse targets that stay aligned as the player looks around.
@@ -588,11 +695,13 @@ function projectMarkers() {
     const x = (projected.x + 1) * width / 2;
     const y = (1 - projected.y) * height / 2;
     const visible = projected.z >= -1 && projected.z <= 1 && x >= 18 && x <= width - 18 && y >= 18 && y <= height - 18;
-    button.hidden = !visible;
-    if (visible) {
+    button.hidden = !visible || Boolean(deviceView);
+    if (!button.hidden) {
       const flip = x + button.offsetWidth > width - 10;
       button.classList.toggle('flip', flip);
-      const left = x - (flip ? button.offsetWidth - 19 : 19);
+      const left = button.classList.contains('device-label')
+        ? Math.max(8, Math.min(width - button.offsetWidth - 8, x - button.offsetWidth / 2))
+        : x - (flip ? button.offsetWidth - 19 : 19);
       button.style.transform = 'translate(' + left + 'px, ' + (y - button.offsetHeight / 2) + 'px)';
     }
   }
@@ -605,7 +714,7 @@ function initializeApp() {
     return;
   }
 
-  for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Clear', '0', '⌫']) {
+  for (const key of keypadKeys.filter((value) => value !== 'Submit')) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = key;
@@ -643,22 +752,66 @@ function initializeApp() {
     dialog.addEventListener('cancel', (event) => event.preventDefault());
   }
 
-  const canvasDragStart = (event) => {
-    if (state.phase !== 'playing' || objectDialog.open || keypad.open || event.button !== 0 || drag) return;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  function worldMode() {
+    if (state.phase !== 'playing' || objectDialog.open || keypad.open) return null;
+    return deviceView ? 'keypad' : 'room';
+  }
+
+  room.addEventListener('pointerdown', (event) => {
+    if (!worldMode() || event.button !== 0 || drag) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     room.setPointerCapture(event.pointerId);
-    room.classList.add('dragging');
-  };
-  room.addEventListener('pointerdown', canvasDragStart);
+  });
   room.addEventListener('pointermove', (event) => {
-    if (drag?.id !== event.pointerId) return;
-    yaw += (event.clientX - drag.x) * .005;
-    pitch = Math.max(-1.52, Math.min(1.52, pitch + (event.clientY - drag.y) * .005));
+    const mode = worldMode();
+    if (!mode) return;
+    if (drag?.id !== event.pointerId) {
+      if (!drag) {
+        const target = devices.pick(event.clientX, event.clientY, mode);
+        devices.hover(target);
+        room.classList.toggle('device-hover', Boolean(target));
+      }
+      return;
+    }
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    drag.distance += Math.hypot(dx, dy);
     drag.x = event.clientX;
     drag.y = event.clientY;
+    if (drag.distance < 5 || deviceView) return;
+    room.classList.add('dragging');
+    devices.hover(null);
+    showDeviceFeedback('');
+    yaw += dx * .005;
+    pitch = Math.max(-1.52, Math.min(1.52, pitch + dy * .005));
     applyView();
   });
-  room.addEventListener('lostpointercapture', stopDrag);
+  room.addEventListener('pointerup', (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const mode = worldMode();
+    const tap = drag.distance + Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5;
+    stopDrag();
+    if (tap && mode) devices.activate(devices.pick(event.clientX, event.clientY, mode));
+  });
+  room.addEventListener('lostpointercapture', (event) => {
+    if (drag?.id === event.pointerId) stopDrag();
+  });
+  room.addEventListener('pointerleave', () => {
+    devices?.hover(null);
+    room.classList.remove('device-hover');
+  });
+  byId('leave-device').addEventListener('click', () => leaveKeypadView());
+  byId('fallback-keypad').addEventListener('click', openKeypad);
+  window.addEventListener('resize', updateFocusProjection);
+  document.addEventListener('keydown', (event) => {
+    if (!deviceView || keypad.open || state.phase !== 'playing' || event.defaultPrevented) return;
+    if (event.key === 'Escape') leaveKeypadView();
+    else if (event.key === 'Backspace') useKey('⌫');
+    else if (/^[0-9]$/.test(event.key)) useKey(event.key);
+    else return;
+    event.preventDefault();
+  });
+
 
   const initialize = () => {
     const panorama = byId('panorama');
@@ -666,6 +819,14 @@ function initializeApp() {
       byId('loading').textContent = 'The classroom photo could not load. Check assets/401.jpg and reload.';
       return;
     }
+    const anchors = Object.fromEntries(locations.filter(({ id }) => deviceLayout[id])
+      .map((location) => [location.id, devicePoint(location)]));
+    devices = createDevices(room, anchors, {
+      focus: () => focusKeypad(anchors.exit),
+      terminal: () => openObject('terminal'),
+      reader: presentCard,
+      key: useKey
+    }, reducedMotion);
     locations.forEach((location) => markers.push(createMarker(location)));
     yaw = -.72;
     pitch = -.055;
@@ -678,6 +839,7 @@ function initializeApp() {
         const elapsed = timeLabel(Math.max(0, now - state.startTime));
         if (byId('timer').textContent !== elapsed) byId('timer').textContent = elapsed;
       }
+      updateDevices(now);
       projectMarkers();
       requestAnimationFrame(frame);
     }

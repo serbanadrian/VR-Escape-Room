@@ -157,3 +157,42 @@ summary { cursor: pointer; color: var(--cyan); }
 .hotspot.flip { grid-template-columns: max-content 38px; }
 .hotspot.flip::before { grid-column: 2; }
 .hotspot.flip .hotspot-label { grid-column: 1; }
+
+#room.device-hover { cursor: pointer; }
+#room.device-focused { cursor: default; }
+#room.device-focused.device-hover { cursor: pointer; }
+#room.device-focused ~ :is(.hud, .evidence, .inventory, .controls) { visibility: hidden; }
+.hotspot.device-label { display: block; }
+.hotspot.device-label[hidden] { display: none; }
+.hotspot.device-label::before { display: none; }
+.device-label .hotspot-label { display: block; }
+.hotspot.collected .hotspot-label { border-color: #72a990; }
+.hotspot.collected .hotspot-label::after { content: ' ✓'; }
+#device-feedback, #device-controls {
+  position: fixed; z-index: 1; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 20px); padding: 8px 11px;
+  border: 1px solid var(--line); border-radius: 8px; background: #101e28f2;
+}
+#device-feedback { top: min(16vh, 116px); text-align: center; font-size: .84rem; color: var(--cyan); pointer-events: none; }
+#room.device-focused ~ #device-feedback { top: min(8vh, 60px); }
+#device-controls { bottom: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#device-controls[hidden] { display: none; }
+#device-controls button, .inspection-tools button {
+  border: 1px solid var(--line); border-radius: 6px; background: #192e3a; padding: .45rem .65rem;
+}
+#device-controls button:hover, .inspection-tools button:hover { border-color: var(--cyan); }
+.inspection-stage {
+  display: grid; place-items: center; min-height: 174px; overflow: hidden;
+  perspective: 560px; touch-action: none; cursor: grab; user-select: none;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: radial-gradient(ellipse, #233d4b, #0c1821 72%);
+}
+.inspection-stage:active { cursor: grabbing; }
+.inspection-stage img { display: block; width: min(64%, 166px); pointer-events: none; }
+.inspection-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-top: 7px; }
+.inspection-tools label { display: flex; gap: 6px; align-items: center; font-size: .83rem; }
+.inspection-tools input { accent-color: var(--cyan); width: 90px; }
+@media (max-height: 480px) {
+  #device-feedback { top: 6px; }
+  #device-controls { bottom: 5px; padding: 4px; }
+}

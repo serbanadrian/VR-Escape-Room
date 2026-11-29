@@ -6,18 +6,27 @@
   <title>Escape from UPT – The Locked Classroom</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+  <script src="devices.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
   <main>
     <a-scene id="room" embedded xr-mode-ui="enabled: false"
       loading-screen="enabled: false" renderer="antialias: true; colorManagement: true">
-      <a-assets><img id="panorama" src="assets/401.jpg" alt=""></a-assets>
+      <a-assets>
+        <img id="panorama" src="assets/401.jpg" alt="">
+        <img id="card-texture" src="assets/access-card.png" alt="">
+      </a-assets>
       <a-sphere radius="100" segments-width="64" segments-height="48" scale="-1 1 1"
         material="shader: flat; src: #panorama; side: back; fog: false"></a-sphere>
       <a-entity id="view" camera="near: 0.05; far: 150" position="0 0 0"></a-entity>
     </a-scene>
     <div id="hotspots" aria-label="Classroom objects"></div>
+    <div id="device-feedback" role="status" hidden></div>
+    <nav id="device-controls" aria-label="Keypad view" hidden>
+      <button id="leave-device" type="button">Back to room</button>
+      <button id="fallback-keypad" type="button">Accessible keypad</button>
+    </nav>
 
     <header class="hud">
       <div class="brand">
