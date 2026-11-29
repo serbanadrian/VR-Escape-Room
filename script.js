@@ -56,6 +56,7 @@ let roomEffect;
 let victoryTimer;
 let exitSignalAt = -Infinity;
 let monitorBearing = 0;
+let markersDirty = true;
 
 function timeLabel(ms) {
   const seconds = Math.floor(ms / 1000);
@@ -63,6 +64,7 @@ function timeLabel(ms) {
 }
 
 function updateEvidence() {
+  markersDirty = true;
   state.config.orderedPuzzles.forEach(([id, puzzle], index) => {
     const found = state.solved.has(id);
     slots[index].classList.toggle('found', found);
@@ -124,13 +126,35 @@ function objectStatus(message) {
   byId('object-status').textContent = message;
 }
 
+function appendReadout(parent, value) {
+  const line = document.createElement('p');
+  line.className = 'readout';
+  line.textContent = value;
+  if (value.includes('\n')) {
+    line.classList.add('aligned-readout');
+    line.tabIndex = 0;
+  }
+  parent.append(line);
+}
+
+function appendReference(label, value) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = label;
+  details.append(summary);
+  appendReadout(details, value);
+  objectContent.append(details);
+}
+
 function renderItem(id) {
   const item = state.config.items[id];
   const owned = state.inventory.has(id);
   const selected = state.selected === id;
-  objectContent.innerHTML = `
-    <p class="readout">${item.detail}</p>
-    <p>${item.use}</p>`;
+  objectContent.replaceChildren();
+  appendReadout(objectContent, item.detail);
+  const instructions = document.createElement('p');
+  instructions.textContent = item.use;
+  objectContent.append(instructions);
   addInspection(objectContent, item);
   objectContent.append(makeButton(owned ? (selected ? 'Deselect item' : 'Select item') : 'Collect item', () => {
     if (owned) {
@@ -218,8 +242,7 @@ function renderIdentity() {
     for (const value of [name, badge, id]) row.insertCell().textContent = value;
   }
   if (state.inventory.has('card')) {
-    objectContent.insertAdjacentHTML('beforeend', `<details><summary>Read access card</summary>
-      <p class="readout">${state.config.items.card.detail}</p></details>`);
+    appendReference('Read access card', state.config.items.card.detail);
     renderAnswerForm('identity', 'Staff ID');
   } else {
     objectStatus('Find the access card at the window station to verify a staff ID.');
@@ -249,8 +272,8 @@ function renderTerminal() {
   }
   objectContent.innerHTML = `
     <p class="readout success">CARD ACCEPTED</p>
-    <p>Restore the calibration log by entering its next reading.</p>
-    <p class="readout">${state.config.readings.join(' · ')} · ?</p>`;
+    <p>Restore the calibration log by entering its next reading.</p>`;
+  appendReadout(objectContent, state.config.readings.join(' · ') + ' · ?');
   if (state.config.ruleNote) {
     const note = document.createElement('p');
     note.textContent = state.config.ruleNote;
@@ -262,13 +285,14 @@ function renderTerminal() {
 function renderCipher() {
   collect('document');
   const doc = state.config.items.document;
-  objectContent.innerHTML = `
-    <img class="object-image" src="assets/${doc.image}" alt="" width="120" height="120">
-    <p class="readout">${doc.detail}</p>
-    <p>Decode the passphrase on this document. It has been filed in your inventory.</p>`;
+  objectContent.innerHTML = '<img class="object-image" alt="" width="120" height="120">';
+  objectContent.querySelector('img').src = 'assets/' + doc.image;
+  appendReadout(objectContent, doc.detail);
+  const instructions = document.createElement('p');
+  instructions.textContent = 'Decode the passphrase on this document. It has been filed in your inventory.';
+  objectContent.append(instructions);
   if (state.inventory.has('memo')) {
-    objectContent.insertAdjacentHTML('beforeend', `<details><summary>Read cipher reference</summary>
-      <p class="readout">${state.config.items.memo.detail}</p></details>`);
+    appendReference('Read cipher reference', state.config.items.memo.detail);
     renderAnswerForm('cipher', 'Decoded word', false);
   } else {
     objectStatus('Retrieve the reference sheet near the rear blind to decode the document.');
@@ -493,6 +517,7 @@ function unlock() {
     return;
   }
   state.phase = 'won';
+  markersDirty = true;
   main.dataset.phase = 'won';
   exitSignal = 'accepted';
   exitSignalAt = performance.now();
@@ -591,6 +616,7 @@ function focusKeypad(point) {
 }
 
 function updateFocusProjection() {
+  markersDirty = true;
   if (!deviceView) return;
   const aspect = room.clientWidth / room.clientHeight;
   // Keep the complete keypad in frame on narrow portrait screens.
@@ -683,6 +709,7 @@ function updateDevices(now) {
 }
 
 function applyView() {
+  markersDirty = true;
   view.object3D.rotation.set(pitch, yaw, 0, 'YXZ');
   audio.spatial(Math.sin(yaw - monitorBearing) * .66);
 }
@@ -696,7 +723,9 @@ function stopDrag() {
 
 function resetRuntime() {
   clearTimeout(victoryTimer);
+  victoryTimer = null;
   roomEffect?.cancel();
+  roomEffect = null;
   audio.cancel();
   leaveKeypadView(false);
   devices.reset();
@@ -910,6 +939,8 @@ function createMarker(item) {
 // Project the labels from the same points as the 3D markers for crisp text
 // and mouse targets that stay aligned as the player looks around.
 function projectMarkers() {
+  if (!markersDirty) return;
+  markersDirty = false;
   const camera = room.camera;
   camera.updateWorldMatrix(true, false);
   const width = room.clientWidth;

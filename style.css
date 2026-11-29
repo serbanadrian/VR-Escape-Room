@@ -101,6 +101,8 @@ dialog .primary:hover { background: #b3f8fa; }
   background: #09151e; font: .85rem ui-monospace, Consolas, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.aligned-readout { white-space: pre; overflow-x: auto; }
+.aligned-readout:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 dialog .denied { color: #ffcf8c; }
 dialog .success { color: #9cf1c5; }
 .register { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: .85rem; text-align: left; }

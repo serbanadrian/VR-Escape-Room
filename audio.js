@@ -65,6 +65,7 @@ function createGameAudio() {
     } catch {
       candidate?.close().catch(() => {});
       context = null;
+      master = ambience = effects = humPan = noise = null;
     }
   }
 
@@ -117,14 +118,18 @@ function createGameAudio() {
     envelope.gain.exponentialRampToValueAtTime(.0001, start + length);
     const entry = { source, input, envelope, group, start };
     voices.add(entry);
-    source.onended = () => {
-      source.disconnect();
-      if (input !== source) input.disconnect();
-      envelope.disconnect();
-      voices.delete(entry);
-    };
+    source.onended = () => release(entry);
     source.start(start);
     source.stop(start + length + .025);
+  }
+
+  function release(entry) {
+    const { source, input, envelope } = entry;
+    source.onended = null;
+    source.disconnect();
+    if (input !== source) input.disconnect();
+    envelope.disconnect();
+    voices.delete(entry);
   }
 
   function silencing(entry) {
@@ -209,6 +214,7 @@ function createGameAudio() {
   function dispose() {
     setPlaying(false);
     cancel();
+    for (const entry of voices) release(entry);
     if (bed) {
       for (const source of bed.slice(0, 3)) source.stop();
       for (const node of bed) node.disconnect();
@@ -216,7 +222,7 @@ function createGameAudio() {
     }
     context?.close().catch(() => {});
     context = null;
-    humPan = null;
+    master = ambience = effects = humPan = noise = null;
   }
 
   // Time in seconds, frequency in Hz, envelope length in seconds.
