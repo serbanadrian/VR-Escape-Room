@@ -1,0 +1,36 @@
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+
+# Temporary files
+.cache/
+.tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.log
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Testing artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Local AI configuration
+.codex/

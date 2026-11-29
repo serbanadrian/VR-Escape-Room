@@ -10,46 +10,6 @@ const victory = byId('victory');
 const objectContent = byId('object-content');
 const slots = [...byId('clue-slots').children];
 
-const items = {
-  card: {
-    title: 'Staff access card', image: 'access-card.png',
-    detail: 'Cardholder M. Ionescu · Badge ending 64',
-    use: 'Compare these details with the conference table register. Select the card to authenticate at the lecture display.'
-  },
-  memo: {
-    title: 'Cipher reference', image: 'maintenance.png',
-    detail: 'Plain:    ABCDEFGHIJKLMNOPQRSTUVWXYZ\nRecorded: DEFGHIJKLMNOPQRSTUVWXYZABC',
-    use: 'Find each recorded letter in the bottom row, then read the letter above it.'
-  },
-  document: {
-    title: 'Encrypted document', image: 'register.png',
-    detail: 'Recorded passphrase: QLQH',
-    use: 'Enter the decoded word at the storage cabinet. The cipher reference is posted near the rear blind.'
-  }
-};
-
-const puzzles = {
-  identity: {
-    slot: 1, digit: '7', answer: '268',
-    hints: ['Look for a staff card at the window station.', 'Match both the initial and the badge ending.', 'Use the ID from the row for M. Ionescu with a badge ending in 64.'],
-    invalid: 'ID rejected. Check the initial and badge ending against the same row.'
-  },
-  terminal: {
-    slot: 2, digit: '3', answer: '49',
-    hints: ['Compare each reading to the one before it.', 'The gaps are 3, 6, 9 and 12.', 'Add the next gap in that pattern to 34.'],
-    invalid: 'Calibration rejected. Check how much the readings increase each time.'
-  },
-  cipher: {
-    slot: 3, digit: '1', answer: 'NINE',
-    hints: ['Look for a reference sheet near the rear blind.', 'Find each ciphertext letter in the Recorded row and read the letter directly above it.', 'Both Qs decode to N. Keep the repeated letter in both positions.'],
-    invalid: 'Passphrase rejected. Decode each recorded letter in order and enter the resulting word.'
-  },
-  memory: {
-    slot: 4, digit: '9',
-    hints: ['Watch the highlighted symbols before pressing any buttons.', 'Each round keeps the previous pattern and adds one symbol.', 'Replay the round as often as needed. Try naming the symbols aloud as they appear.']
-  }
-};
-
 const locations = [
   { id: 'terminal', title: 'Lecture display', u: .831, v: .464, shape: 'box' },
   { id: 'reader', title: 'RFID reader', anchor: 'terminal' },
@@ -61,29 +21,26 @@ const locations = [
   { id: 'exit', title: 'Exit keypad', u: .902, v: .475 }
 ];
 
-const memoryKeys = [
-  { name: 'Circle', symbol: '●', color: 'red' },
-  { name: 'Triangle', symbol: '▲', color: 'blue' },
-  { name: 'Square', symbol: '■', color: 'green' },
-  { name: 'Diamond', symbol: '◆', color: 'gold' }
-];
-const memoryPattern = [0, 2, 1, 3, 0];
-const roundLengths = [3, 4, 5];
-const orderedPuzzles = Object.entries(puzzles).sort(([, a], [, b]) => a.slot - b.slot);
 const markers = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-function newSession(phase) {
+function newSession(phase, config = null) {
   return {
-    phase, startTime: 0, code: '', inventory: new Set(), selected: null,
-    solved: new Set(), authenticated: false, hints: {}, hintsUsed: 0, attempts: 0,
+    phase, config, startTime: 0, code: '', inventory: new Set(), selected: null,
+    solved: new Set(), authenticated: false, hints: {}, hintsUsed: 0, attempts: 0, mistakes: 0,
     memory: { round: 0, entered: 0, mode: 'ready' }
   };
 }
 
-let state = newSession('briefing');
+let state = newSession('menu');
 let activeObject = null;
 let memoryTimer = null;
+const memoryPresses = new Map();
+const records = createRecords();
+const main = document.querySelector('main');
+const sessionMenu = byId('session-menu');
+const confirmation = byId('confirm-action');
+let confirmAction;
 let yaw = 0;
 let pitch = 0;
 let drag = null;
@@ -106,20 +63,21 @@ function timeLabel(ms) {
 }
 
 function updateEvidence() {
-  orderedPuzzles.forEach(([id, puzzle], index) => {
+  state.config.orderedPuzzles.forEach(([id, puzzle], index) => {
     const found = state.solved.has(id);
     slots[index].classList.toggle('found', found);
     slots[index].querySelector('strong').textContent = found ? puzzle.digit : '–';
+    slots[index].setAttribute('aria-label', 'Fragment ' + puzzle.slot + (found ? ', digit ' + puzzle.digit : ', unrecovered'));
   });
   for (const { id, button, ring } of markers) {
     if (id === 'exit') continue;
     const done = state.solved.has(id) || state.inventory.has(id);
     button.classList.toggle('collected', done);
-    button.setAttribute('aria-label', button.textContent + (done ? (puzzles[id] ? ', solved' : ', collected') : ''));
+    button.setAttribute('aria-label', button.textContent + (done ? (state.config.puzzles[id] ? ', solved' : ', collected') : ''));
     if (ring) ring.setAttribute('material', 'color', done ? '#b7e7cd' : '#73e9ed');
   }
-  byId('progress').textContent = state.solved.size + ' / ' + orderedPuzzles.length;
-  byId('objective').textContent = state.solved.size === orderedPuzzles.length
+  byId('progress').textContent = state.solved.size + ' / ' + puzzleOrder.length;
+  byId('objective').textContent = state.solved.size === puzzleOrder.length
     ? 'Objective · Enter the fragments at the exit.'
     : state.inventory.has('card') ? 'Objective · Recover all four code fragments.'
       : 'Objective · Find the staff access card.';
@@ -127,12 +85,12 @@ function updateEvidence() {
 
 function updateInventory() {
   byId('item-selection').textContent = state.selected
-    ? 'Selected · ' + items[state.selected].title
+    ? 'Selected · ' + state.config.items[state.selected].title
     : state.inventory.size ? 'Select an item to inspect' : 'Empty';
   const list = byId('items');
   list.replaceChildren();
   for (const id of state.inventory) {
-    const item = items[id];
+    const item = state.config.items[id];
     const button = makeButton(item.title, () => openObject(id, true));
     button.className = 'inventory-item';
     button.title = item.title;
@@ -167,7 +125,7 @@ function objectStatus(message) {
 }
 
 function renderItem(id) {
-  const item = items[id];
+  const item = state.config.items[id];
   const owned = state.inventory.has(id);
   const selected = state.selected === id;
   objectContent.innerHTML = `
@@ -195,27 +153,33 @@ function renderHints(id) {
   const panel = byId('hint-panel');
   const list = byId('hint-list');
   const button = byId('next-hint');
-  panel.hidden = !puzzles[id] || state.solved.has(id);
+  panel.hidden = !state.config.puzzles[id] || state.solved.has(id);
   list.replaceChildren();
   if (panel.hidden) return;
   const shown = state.hints[id] || 0;
-  const { hints } = puzzles[id];
+  const { hints } = state.config.puzzles[id];
+  const budget = state.config.difficulty.hints - state.hintsUsed;
   for (const hint of hints.slice(0, shown)) {
     const entry = document.createElement('li');
     entry.textContent = hint;
     list.append(entry);
   }
-  button.hidden = shown === hints.length;
+  byId('hint-budget').textContent = Number.isFinite(budget)
+    ? budget + ' optional hints remaining this run.' : 'No session limit. Revealed hints stay available.';
+  button.hidden = shown === hints.length || budget <= 0;
   button.textContent = shown ? 'Show next hint' : 'Show a hint';
 }
 
-function solve(id) {
+function solve(id, keepConsole = false) {
   if (state.solved.has(id)) return;
   state.solved.add(id);
   audio.play('answerOK');
   audio.play('fragment', .29);
   updateEvidence();
-  renderPuzzle(id);
+  if (keepConsole) {
+    renderHints(id);
+    renderMemory('Fragment 4 recorded · ' + state.config.puzzles.memory.digit);
+  } else renderPuzzle(id);
   objectDialog.querySelector('[method="dialog"] button').focus();
 }
 
@@ -230,10 +194,11 @@ function renderAnswerForm(id, label, numeric = true) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const answer = form.querySelector('input').value.trim().toUpperCase();
-    if (answer === puzzles[id].answer) solve(id);
+    if (answer === state.config.puzzles[id].answer) solve(id);
     else {
+      state.mistakes++;
       audio.play('answerFail');
-      objectStatus(puzzles[id].invalid);
+      objectStatus(state.config.puzzles[id].invalid);
     }
   });
   objectContent.append(form);
@@ -245,16 +210,16 @@ function renderIdentity() {
     <p>Find the staff ID that matches the cardholder and badge ending on the access card.</p>
     <table class="register">
       <thead><tr><th scope="col">Cardholder</th><th scope="col">Badge ends</th><th scope="col">Staff ID</th></tr></thead>
-      <tbody>
-        <tr><td>M. Ionescu</td><td>46</td><td>581</td></tr>
-        <tr><td>A. Ionescu</td><td>64</td><td>426</td></tr>
-        <tr><td>M. Ionescu</td><td>64</td><td>268</td></tr>
-        <tr><td>M. Popescu</td><td>64</td><td>357</td></tr>
-      </tbody>
+      <tbody></tbody>
     </table>`;
+  const table = objectContent.querySelector('tbody');
+  for (const { name, badge, id } of state.config.staff) {
+    const row = table.insertRow();
+    for (const value of [name, badge, id]) row.insertCell().textContent = value;
+  }
   if (state.inventory.has('card')) {
     objectContent.insertAdjacentHTML('beforeend', `<details><summary>Read access card</summary>
-      <p class="readout">${items.card.detail}</p></details>`);
+      <p class="readout">${state.config.items.card.detail}</p></details>`);
     renderAnswerForm('identity', 'Staff ID');
   } else {
     objectStatus('Find the access card at the window station to verify a staff ID.');
@@ -285,20 +250,25 @@ function renderTerminal() {
   objectContent.innerHTML = `
     <p class="readout success">CARD ACCEPTED</p>
     <p>Restore the calibration log by entering its next reading.</p>
-    <p class="readout">4 · 7 · 13 · 22 · 34 · ?</p>`;
+    <p class="readout">${state.config.readings.join(' · ')} · ?</p>`;
+  if (state.config.ruleNote) {
+    const note = document.createElement('p');
+    note.textContent = state.config.ruleNote;
+    objectContent.append(note);
+  }
   renderAnswerForm('terminal', 'Next reading');
 }
 
 function renderCipher() {
   collect('document');
-  const doc = items.document;
+  const doc = state.config.items.document;
   objectContent.innerHTML = `
     <img class="object-image" src="assets/${doc.image}" alt="" width="120" height="120">
     <p class="readout">${doc.detail}</p>
     <p>Decode the passphrase on this document. It has been filed in your inventory.</p>`;
   if (state.inventory.has('memo')) {
     objectContent.insertAdjacentHTML('beforeend', `<details><summary>Read cipher reference</summary>
-      <p class="readout">${items.memo.detail}</p></details>`);
+      <p class="readout">${state.config.items.memo.detail}</p></details>`);
     renderAnswerForm('cipher', 'Decoded word', false);
   } else {
     objectStatus('Retrieve the reference sheet near the rear blind to decode the document.');
@@ -307,46 +277,67 @@ function renderCipher() {
 
 function stopMemoryPlayback() {
   clearTimeout(memoryTimer);
-  audio.cancel('memory');
   memoryTimer = null;
-  state.memory.entered = 0;
-  state.memory.mode = 'ready';
+  audio.cancel('memory');
+  for (const animation of memoryPresses.values()) animation.cancel();
+  memoryPresses.clear();
+  const memory = state.memory;
+  if (memory.mode === 'passed') memory.round++;
+  memory.entered = 0;
+  memory.mode = 'ready';
+  for (const key of objectContent.querySelectorAll('.memory-key.lit')) key.classList.remove('lit');
+  const progress = byId('memory-progress');
+  if (progress && state.config) progress.textContent = '0/' + state.config.difficulty.rounds[memory.round];
 }
 
 function renderMemory(message = 'Watch the sequence, then repeat it.') {
   const { round, entered, mode } = state.memory;
-  objectContent.innerHTML = `
-    <p class="readout" id="memory-round">Round ${round + 1} / ${roundLengths.length} · ${roundLengths[round]} signals</p>
-    <div class="memory-grid" aria-labelledby="memory-round"></div>`;
-  const grid = objectContent.querySelector('.memory-grid');
-  memoryKeys.forEach(({ name, symbol, color }, index) => {
-    const button = makeButton(symbol + ' ' + name, () => pressMemory(index));
-    button.className = 'memory-key ' + color;
-    button.disabled = mode !== 'input';
-    grid.append(button);
-  });
-  const replay = makeButton(mode === 'retry' ? 'Retry round' : mode === 'ready' ? 'Play sequence' : 'Replay sequence', playMemory);
+  const rounds = state.config.difficulty.rounds;
+  let grid = objectContent.querySelector('.memory-grid');
+  if (!grid) {
+    objectContent.innerHTML = `
+      <div class="memory-heading"><p id="memory-round"></p><output id="memory-progress" aria-label="Symbols entered" aria-live="polite"></output></div>
+      <div class="memory-grid" aria-labelledby="memory-round"></div>`;
+    grid = objectContent.querySelector('.memory-grid');
+    memoryKeys.forEach(({ name, symbol, color }, index) => {
+      const button = makeButton(symbol + ' ' + name, () => pressMemory(index, button));
+      button.className = 'memory-key ' + color;
+      grid.append(button);
+    });
+    const replay = makeButton('Play sequence', playMemory);
+    replay.id = 'memory-replay';
+    objectContent.append(replay);
+  }
+  byId('memory-round').textContent = `Round ${round + 1} / ${rounds.length}`;
+  byId('memory-progress').textContent = `${entered}/${rounds[round]}`;
+  for (const button of grid.children) button.setAttribute('aria-disabled', String(mode !== 'input'));
+  const replay = byId('memory-replay');
+  replay.textContent = { retry: 'Retry round', input: 'Replay sequence', passed: 'Play next round' }[mode] || 'Play sequence';
   replay.disabled = mode === 'playing';
-  objectContent.append(replay);
-  objectStatus(mode === 'input' ? `Repeat the sequence · ${entered} / ${roundLengths[round]}` : message);
+  replay.hidden = mode === 'complete';
+  objectStatus(message);
 }
 
 function playMemory() {
+  if (state.memory.mode === 'complete' || state.memory.mode === 'playing') return;
   stopMemoryPlayback();
   const memory = state.memory;
-  const sequence = memoryPattern.slice(0, roundLengths[memory.round]);
+  const { memoryPattern, difficulty } = state.config;
+  const sequence = memoryPattern.slice(0, difficulty.rounds[memory.round]);
   memory.mode = 'playing';
   renderMemory('Watch the signals.');
   const buttons = [...objectContent.querySelectorAll('.memory-key')];
   let index = 0;
 
-  // One pending timeout makes a close or restart cancel the entire playback.
+  // Keep the same controls mounted through playback, input, and validation.
   function flash() {
     if (!objectDialog.open || activeObject !== 'memory' || state.memory !== memory) return;
     if (index === sequence.length) {
       memoryTimer = null;
       memory.mode = 'input';
-      renderMemory();
+      renderMemory('Repeat the sequence.');
+      if (objectDialog.contains(document.activeElement) && document.activeElement.matches('.memory-key')) return;
+      if (document.activeElement === document.body || document.activeElement === byId('memory-replay')) buttons[0].focus();
       return;
     }
     const key = sequence[index++];
@@ -355,37 +346,54 @@ function playMemory() {
     objectStatus(`Signal ${index} · ${memoryKeys[key].name}`);
     memoryTimer = setTimeout(() => {
       buttons[key].classList.remove('lit');
-      memoryTimer = setTimeout(flash, 280);
-    }, 700);
+      memoryTimer = setTimeout(flash, difficulty.gap);
+    }, difficulty.flash);
   }
   memoryTimer = setTimeout(flash, 300);
 }
 
-function pressMemory(index) {
+function illuminateInput(button) {
+  memoryPresses.get(button)?.cancel();
+  const ink = getComputedStyle(button).getPropertyValue('--signal').trim();
+  const pressed = {
+    backgroundColor: '#3a5160', color: '#fff', borderColor: '#fff',
+    boxShadow: 'inset 0 0 0 3px ' + ink, transform: reducedMotion.matches ? 'none' : 'scale(.92)'
+  };
+  const animation = button.animate([pressed, { ...pressed, offset: .7 }, {
+    backgroundColor: getComputedStyle(button).backgroundColor, color: ink,
+    borderColor: ink, boxShadow: 'none', transform: 'none'
+  }], { duration: 235, easing: 'ease-out' });
+  memoryPresses.set(button, animation);
+  animation.onfinish = () => {
+    if (memoryPresses.get(button) === animation) memoryPresses.delete(button);
+  };
+}
+
+function pressMemory(index, button) {
   const memory = state.memory;
   if (memory.mode !== 'input') return;
+  illuminateInput(button);
   audio.memory(index, false);
-  if (index !== memoryPattern[memory.entered]) {
+  const expected = state.config.memoryPattern[memory.entered++];
+  if (index !== expected) {
+    state.mistakes++;
     audio.play('answerFail', .16);
-    stopMemoryPlayback();
     memory.mode = 'retry';
     renderMemory('Signal mismatch. Retry the same round.');
-    objectContent.querySelector(':scope > button').focus();
     return;
   }
-  memory.entered++;
-  if (memory.entered < roundLengths[memory.round]) {
-    objectStatus(`Repeat the sequence · ${memory.entered} / ${roundLengths[memory.round]}`);
+  const rounds = state.config.difficulty.rounds;
+  if (memory.entered < rounds[memory.round]) {
+    renderMemory('Repeat the sequence.');
     return;
   }
-  stopMemoryPlayback();
-  if (memory.round === roundLengths.length - 1) {
-    solve('memory');
+  if (memory.round === rounds.length - 1) {
+    memory.mode = 'complete';
+    solve('memory', true);
     return;
   }
-  memory.round++;
+  memory.mode = 'passed';
   renderMemory('Round accepted. Play the next sequence.');
-  objectContent.querySelector(':scope > button').focus();
 }
 
 const puzzleRenderers = { identity: renderIdentity, terminal: renderTerminal, cipher: renderCipher, memory: renderMemory };
@@ -394,7 +402,7 @@ function renderPuzzle(id) {
   objectContent.replaceChildren();
   objectStatus('');
   renderHints(id);
-  const { slot, digit } = puzzles[id];
+  const { slot, digit } = state.config.puzzles[id];
   if (state.solved.has(id)) {
     objectContent.innerHTML = `<div class="record"><span>Fragment ${slot} recorded</span><strong>${digit}</strong></div>`;
     return;
@@ -408,12 +416,12 @@ function openObject(id, fromInventory = false) {
   showDeviceFeedback('');
   stopMemoryPlayback();
   activeObject = id;
-  const puzzle = puzzles[id];
+  const puzzle = state.config.puzzles[id];
   if (!puzzle) audio.play('inspectOpen');
   const location = locations.find((entry) => entry.id === id);
   byId('object-label').textContent = puzzle ? 'Security puzzle / Fragment 0' + puzzle.slot
     : fromInventory ? 'Room 401 / Inventory' : 'Room 401 / ' + location.title;
-  byId('object-title').textContent = puzzle ? location.title : items[id].title;
+  byId('object-title').textContent = puzzle ? location.title : state.config.items[id].title;
   if (puzzle) renderPuzzle(id);
   else {
     objectStatus('');
@@ -426,7 +434,7 @@ function openObject(id, fromInventory = false) {
 
 function closeObject(event) {
   event.preventDefault();
-  if (items[activeObject]) audio.play('inspectClose');
+  if (state.config.items[activeObject]) audio.play('inspectClose');
   stopMemoryPlayback();
   activeObject = null;
   objectDialog.close();
@@ -439,7 +447,7 @@ function renderCode(message = '') {
 }
 
 function keypadGuidance() {
-  return state.solved.size < orderedPuzzles.length
+  return state.solved.size < puzzleOrder.length
     ? 'Exit sealed. Recover all four fragments before submitting a code.' : '';
 }
 
@@ -473,7 +481,7 @@ function unlock() {
     renderCode('Enter all four digits.');
     return;
   }
-  if (state.code !== orderedPuzzles.map(([, puzzle]) => puzzle.digit).join('')) {
+  if (state.code !== state.config.override) {
     state.attempts++;
     state.code = '';
     exitSignal = 'denied';
@@ -485,18 +493,27 @@ function unlock() {
     return;
   }
   state.phase = 'won';
+  main.dataset.phase = 'won';
   exitSignal = 'accepted';
   exitSignalAt = performance.now();
   audio.setPlaying(false);
   audio.play('granted', .07);
   audio.play('door', .42);
   audio.play('victory', .83);
-  const elapsed = timeLabel(performance.now() - state.startTime);
+  const elapsedMs = performance.now() - state.startTime;
+  const elapsed = timeLabel(elapsedMs);
+  const { mode, difficulty } = state.config;
+  const result = scoreRun(elapsedMs, state.mistakes, state.attempts, state.hintsUsed, difficulty.multiplier);
+  records.submit(mode, elapsedMs, result.score);
   byId('timer').textContent = elapsed;
   byId('completion-time').textContent = elapsed;
-  byId('completion-puzzles').textContent = state.solved.size + ' / ' + orderedPuzzles.length;
+  byId('completion-puzzles').textContent = state.solved.size + ' / ' + puzzleOrder.length;
   byId('completion-hints').textContent = state.hintsUsed;
   byId('completion-attempts').textContent = state.attempts;
+  byId('completion-mistakes').textContent = state.mistakes;
+  byId('score-mode').textContent = difficulty.label + ' score';
+  byId('score-total').textContent = result.score;
+  byId('score-breakdown').textContent = `Base ${result.base} · Time −${result.time} · Puzzles −${result.puzzlePenalty} · Exit −${result.exitPenalty} · Hints −${result.hintPenalty} · ×${result.multiplier}`;
   byId('lock-state').textContent = '● Exit unlocked';
   byId('lock-state').classList.add('unlocked');
   keypad.close();
@@ -624,13 +641,15 @@ function bindAudioSettings() {
     audio.save();
     render();
   });
-  byId('audio-settings-button').addEventListener('click', (event) => {
-    if (state.phase !== 'playing') return;
+  const openSettings = (event) => {
+    if (state.phase !== 'playing' && state.phase !== 'menu') return;
     stopDrag();
     if (event.isTrusted) audio.unlock();
     render();
     audioSettings.showModal();
-  });
+  };
+  byId('audio-settings-button').addEventListener('click', openSettings);
+  byId('menu-settings').addEventListener('click', openSettings);
   // A subsequent gesture can recover audio after a browser interruption.
   document.addEventListener('pointerdown', (event) => {
     if (event.isTrusted && state.phase === 'playing') audio.unlock();
@@ -641,7 +660,7 @@ function bindAudioSettings() {
 function updateDevices(now) {
   const solved = state.solved.has('terminal');
   const authenticated = state.authenticated;
-  const ready = state.solved.size === orderedPuzzles.length;
+  const ready = state.solved.size === puzzleOrder.length;
   const terminalColor = authenticated ? '#83f4b4' : '#ff7777';
   const exitStates = {
     locked: [ready ? 'AWAITING CODE' : 'FRAGMENTS ' + state.solved.size + '/4', ready ? '#ffcf8c' : '#ff7777'],
@@ -655,7 +674,7 @@ function updateDevices(now) {
     exitPulse: !reducedMotion.matches && (exitSignal === 'denied' || exitSignal === 'accepted')
       ? Math.sin(Math.PI * Math.max(0, 1 - Math.max(0, now - exitSignalAt) / 750)) : 0,
     terminalLines: solved ? ['CALIBRATION COMPLETE', 'FRAGMENT 02 RECORDED']
-      : authenticated ? ['CARD ACCEPTED', '4  7  13  22  34  ?', 'SELECT TO RESPOND']
+      : authenticated ? ['CARD ACCEPTED', state.config.readings.join(' ') + ' ?', 'SELECT TO RESPOND']
       : ['ACCESS DENIED', 'PRESENT STAFF CARD'],
     terminalColor,
     terminalBackground: solved ? '#15382d' : authenticated ? '#10313a' : '#281b24',
@@ -675,12 +694,10 @@ function stopDrag() {
   room.classList.remove('dragging', 'device-hover');
 }
 
-function startGame(event) {
+function resetRuntime() {
   clearTimeout(victoryTimer);
   roomEffect?.cancel();
   audio.cancel();
-  if (event?.isTrusted) audio.unlock();
-  audio.setPlaying(true);
   leaveKeypadView(false);
   devices.reset();
   scanInProgress = false;
@@ -689,8 +706,20 @@ function startGame(event) {
   stopMemoryPlayback();
   stopDrag();
   activeObject = null;
-  for (const dialog of [briefing, objectDialog, keypad, audioSettings, victory]) dialog.close();
-  state = newSession('playing');
+  confirmAction = null;
+  for (const dialog of [confirmation, sessionMenu, briefing, objectDialog, keypad, audioSettings, victory]) dialog.close();
+  yaw = -.72;
+  pitch = -.055;
+  applyView();
+}
+
+function startGame(event, replay = false) {
+  const config = replay && state.config ? state.config : createConfiguration(records.selected);
+  resetRuntime();
+  if (event?.isTrusted) audio.unlock();
+  audio.setPlaying(true);
+  state = newSession('playing', config);
+  main.dataset.phase = 'playing';
   objectContent.replaceChildren();
   objectStatus('');
   renderHints(null);
@@ -700,11 +729,109 @@ function startGame(event) {
   byId('timer').textContent = '00:00';
   byId('lock-state').textContent = '● Exit locked';
   byId('lock-state').classList.remove('unlocked');
-  yaw = -.72;
-  pitch = -.055;
-  applyView();
   state.startTime = performance.now();
   projectMarkers();
+  byId('session-menu-button').focus({ preventScroll: true });
+}
+
+function returnToMenu() {
+  resetRuntime();
+  audio.setPlaying(false);
+  state = newSession('menu');
+  objectContent.replaceChildren();
+  main.dataset.phase = 'menu';
+  byId('timer').textContent = '00:00';
+  projectMarkers();
+  briefing.showModal();
+  byId('start').focus();
+}
+
+function requestConfirmation(title, message, action) {
+  confirmAction = action;
+  byId('confirm-title').textContent = title;
+  byId('confirm-message').textContent = message;
+  confirmation.showModal();
+}
+
+function bindMenu() {
+  const selector = byId('game-mode');
+  const fullscreen = byId('fullscreen-button');
+  const personalBest = byId('personal-best');
+  const modeDescription = {
+    classic: 'Original classroom puzzles and fixed override. Score ×1.',
+    easy: 'Simpler randomized puzzles, slower memory rounds, and no session hint limit. Score ×1.',
+    normal: 'Randomized puzzles and standard memory speed, with no session hint limit. Score ×1.5.',
+    hard: 'Longer randomized puzzles, faster memory rounds, and three optional hints per run. Score ×2.'
+  };
+  const showMode = () => { byId('mode-description').textContent = modeDescription[records.selected]; };
+  selector.value = records.selected;
+  selector.addEventListener('change', () => {
+    records.select(selector.value);
+    showMode();
+  });
+  showMode();
+
+  function renderRecords() {
+    const rows = byId('record-rows');
+    rows.replaceChildren();
+    let total = 0;
+    for (const [mode, difficulty] of Object.entries(gameModes)) {
+      const { bestTime, bestScore, count } = records.records[mode];
+      const row = rows.insertRow();
+      for (const value of [difficulty.label, bestTime === null ? '—' : timeLabel(bestTime), bestScore ?? '—', count]) {
+        row.insertCell().textContent = value;
+      }
+      total += count;
+    }
+    byId('record-total').textContent = 'Completed sessions · ' + total;
+  }
+  byId('how-to-button').addEventListener('click', () => byId('tutorial').showModal());
+  byId('personal-best-button').addEventListener('click', () => {
+    renderRecords();
+    personalBest.showModal();
+  });
+  byId('reset-records').addEventListener('click', () => requestConfirmation(
+    'Reset personal records?', 'All saved times, scores, and run counts will be cleared.', () => {
+      records.reset();
+      renderRecords();
+    }
+  ));
+  fullscreen.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
+  fullscreen.addEventListener('click', async () => {
+    byId('fullscreen-status').textContent = '';
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      byId('fullscreen-status').textContent = 'Fullscreen is unavailable in this browser window.';
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+  });
+  byId('session-menu-button').addEventListener('click', () => {
+    if (state.phase !== 'playing') return;
+    stopDrag();
+    sessionMenu.showModal();
+  });
+  const abandon = (id, title, action) => byId(id).addEventListener('click', () => requestConfirmation(
+    title, 'Your current run will be discarded.', action
+  ));
+  abandon('session-restart', 'Replay the same puzzles?', (event) => startGame(event, true));
+  abandon('session-new', 'Start a new session?', startGame);
+  abandon('session-exit', 'Return to the main menu?', returnToMenu);
+  byId('confirm-button').addEventListener('click', (event) => {
+    const action = confirmAction;
+    confirmAction = null;
+    confirmation.close();
+    action?.(event);
+  });
+  confirmation.addEventListener('close', () => {
+    if (!confirmation.open) confirmAction = null;
+  });
+  byId('restart').addEventListener('click', (event) => startGame(event, true));
+  byId('victory-new').addEventListener('click', startGame);
+  byId('victory-menu').addEventListener('click', returnToMenu);
 }
 
 // Three.js sphere UVs, with the X axis mirrored to match the inward panorama.
@@ -792,7 +919,7 @@ function projectMarkers() {
     const x = (projected.x + 1) * width / 2;
     const y = (1 - projected.y) * height / 2;
     const visible = projected.z >= -1 && projected.z <= 1 && x >= 18 && x <= width - 18 && y >= 18 && y <= height - 18;
-    button.hidden = !visible || Boolean(deviceView);
+    button.hidden = !visible || Boolean(deviceView) || state.phase !== 'playing';
     if (!button.hidden) {
       const flip = x + button.offsetWidth > width - 10;
       button.classList.toggle('flip', flip);
@@ -811,6 +938,7 @@ function initializeApp() {
     return;
   }
   bindAudioSettings();
+  bindMenu();
 
   for (const key of keypadKeys.filter((value) => value !== 'Submit')) {
     const button = document.createElement('button');
@@ -822,9 +950,9 @@ function initializeApp() {
   }
   byId('next-hint').addEventListener('click', () => {
     const id = activeObject;
-    if (!puzzles[id] || state.solved.has(id)) return;
+    if (!state.config.puzzles[id] || state.solved.has(id)) return;
     const shown = state.hints[id] || 0;
-    if (shown >= puzzles[id].hints.length) return;
+    if (shown >= state.config.puzzles[id].hints.length || state.hintsUsed >= state.config.difficulty.hints) return;
     state.hints[id] = shown + 1;
     state.hintsUsed++;
     audio.play('hint');
@@ -846,13 +974,12 @@ function initializeApp() {
   });
   byId('submit-code').addEventListener('click', unlock);
   byId('start').addEventListener('click', startGame);
-  byId('restart').addEventListener('click', startGame);
   for (const dialog of [briefing, victory]) {
     dialog.addEventListener('cancel', (event) => event.preventDefault());
   }
 
   function worldMode() {
-    if (state.phase !== 'playing' || objectDialog.open || keypad.open || audioSettings.open) return null;
+    if (state.phase !== 'playing' || objectDialog.open || keypad.open || audioSettings.open || sessionMenu.open) return null;
     return deviceView ? 'keypad' : 'room';
   }
 

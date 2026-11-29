@@ -6,7 +6,7 @@ Campus security has sealed Room 401 after hours. Explore the photographic classr
 
 1. Open this folder in VS Code and install the **Live Server** extension by Ritwick Dey if needed.
 2. Right-click **index.html** and choose **Open with Live Server**.
-3. Wait for the classroom to load, then select **Begin search**.
+3. Choose a difficulty, then select **Start Game**. Loading the menu or opening **How to Play** leaves the timer at zero.
 
 The site uses A-Frame 1.7.0, plain JavaScript, HTML, CSS, and the native Web Audio API. The A-Frame CDN requires an internet connection, and the scene requires a WebGL-capable browser. GitHub Pages can serve the files directly from a published directory containing **index.html**.
 
@@ -20,17 +20,44 @@ The site uses A-Frame 1.7.0, plain JavaScript, HTML, CSS, and the native Web Aud
 - Select the **Exit keypad** beside the door to zoom in from the same viewpoint. Press its physical digits, **Clear**, **Del** (Backspace), and **Submit**. Use **Accessible keypad** for HTML controls, or **Back to room** to return to the previous view. The exit accepts codes after all four fragments are recovered.
 - The victory screen records completion time, solved puzzles, hints used, and incorrect four-digit submissions made after all fragments were found.
 
+## Modes and replay
+
+| Mode | Configuration | Memory rounds | Optional hints | Score multiplier |
+| --- | --- | --- | --- | --- |
+| Classic | Original classroom puzzles | 3, 4, 5 at original speed | No session limit | ×1 |
+| Easy | Short staff register, addition sequences, and short cipher words | 3, 4, 5 at a slower speed | No session limit | ×1 |
+| Normal | Longer register, arithmetic or square sequences, and longer cipher words | 4, 5, 6 at standard speed | No session limit | ×1.5 |
+| Hard | Larger register, multiplication, square, or growing-gap sequences, and longer cipher words | 5, 6, 8 at a faster speed | 3 per session | ×2 |
+
+- The optional **How to Play** panel covers looking, interacting, inventory and inspection, hints, fragments, and the exit. **Fullscreen** appears when the browser exposes the Fullscreen API.
+- The Backup Console shows the current input count. Playback fills the symbol with its own color. Accepted mouse, touch, or keyboard input brightens and briefly compresses the selected key, even on a mismatch. Press **Space** or **Enter** on a focused key. Reduced-motion mode keeps the color contrast and omits the scale effect.
+- **Menu** in the HUD offers **Replay same puzzles**, **New session**, and **Main menu**. Confirm before discarding an active run. Replay uses the exact current configuration. New session reshuffles staff names and register order in every mode. Classic keeps its original puzzle solutions. The timer continues while in-game dialogs are open.
+- Generated configurations keep the access card, matching staff record, terminal rule, cipher reference, memory sequence, and hints together. Override fragments are strings, so a leading zero counts as a digit. The illustrations are reusable artwork and the changing details appear in the interface.
+
+## Scoring and records
+
+```text
+score = floor(max(0, 2000 − 2 × elapsed whole seconds
+                  − 35 × incorrect puzzle answers
+                  − 75 × incorrect final codes
+                  − 50 × hints used) × mode multiplier)
+```
+
+A memory mismatch counts once, then requires a retry. The final keypad counts a wrong four-digit submission after all fragments are recovered. Incomplete entries, denied RFID access, and mandatory instructions incur no penalty. Hints count when first revealed and remain available for review.
+
+**Personal Best** shows the fastest time, highest score, and completions per mode, plus the total completed runs. Records and the last selected mode are stored locally when browser storage is available. Resetting records requires confirmation and preserves the selected mode and audio settings.
+
 ## Audio and atmosphere
 
-- **Begin search** is the first gesture that enables sound. The ambience combines low equipment hum, ventilation, and occasional soft electronic pulses. The hum and pulses pan as you turn past the lecture display. Ambience fades down when the tab is hidden and when you escape.
+- **Start Game** enables sound after a valid browser gesture. The ambience combines low equipment hum, ventilation, and occasional soft electronic pulses. The hum and pulses pan as you turn past the lecture display. Ambience fades down when the tab is hidden, when you return to the menu, and when you escape.
 - Select **Audio** in the HUD to adjust **Master**, **Ambient**, and **Sound effects**, mute all sound, or reset defaults. Preferences survive room restarts and are saved for the current site when browser storage is available. If the browser pauses audio, another interaction can resume it. The room remains fully playable when Web Audio is missing, blocked, or muted.
 - The memory console pairs every symbol with its own tone. It still shows the symbol sequence and input feedback with sound disabled. An incorrect final code briefly pulses the red LED and adds a red vignette. A correct code pulses the green LED and plays an access chime, mechanical unlock, and short victory theme. Reduced-motion mode skips the vignette and LED pulses and displays victory statistics immediately.
 
-## Grading solution
+## Classic grading solution
 
 | Slot | Location | How to solve | Fragment |
 | --- | --- | --- | --- |
-| 1 | Conference table | Collect the card from the window station. Match **M. Ionescu** and badge ending **64** in the register, then enter staff ID **268**. | 7 |
+| 1 | Conference table | Collect the card from the window station. Match the cardholder's name and badge ending **64** in the register, then enter staff ID **268**. | 7 |
 | 2 | Lecture display near the exit | Select the card and present it to the reader. The gaps in **4, 7, 13, 22, 34** are **3, 6, 9, 12**. Add **15** to enter **49**. | 3 |
 | 3 | Storage cabinet | Collect the reference sheet by the rear blind. For each letter of **QLQH**, read the letter above it in the reference and submit **NINE**. | 1 |
 | 4 | Backup console at the other display | Play each round. Repeat **Circle → Square → Triangle**, then add **Diamond** in round two and **Circle** in round three. | 9 |
@@ -46,9 +73,11 @@ Enter **7319** at the exit.
 5. Reveal successive hints, close and reopen the puzzle, and check that previously revealed hints are still visible.
 6. Focus the keypad and try submitting before solving all four puzzles. Try every physical digit, Clear, Del, and Submit. Check that the accessible keypad shares the current entry and **Back to room** restores the original view. After solving all puzzles, submit a short entry, a wrong code, and the correct code. Check the display and victory metrics.
 7. Select **Restart room**. Verify the cleared fragments and inventory, zeroed timer, locked exit, unauthenticated monitor, hidden hints, and console back at round one.
-8. Reload and listen before and after **Begin search**. Confirm that sound starts only after the gesture, the ambience stays quiet, and switching tabs fades the hum out and back in. Restart twice and listen for any doubled ambience.
+8. Reload and listen before and after **Start Game**. Confirm that sound starts only after the gesture, the ambience stays quiet, and switching tabs fades the hum out and back in. Restart twice and listen for any doubled ambience.
 9. Open **Audio** and adjust each slider, then try mute, unmute, and reset. Confirm the room stays still while settings are open and can be dragged after closing them. Test that preferences survive restart and reload.
 10. Compare the RFID, inventory, hint, and keypad sounds. Check that a single 3D or accessible keypad press makes one sound and that closing the memory puzzle mid-sequence cuts its tone. Listen for overlapping sounds or harsh volume changes during both exit outcomes, then replay muted to verify that the visual cues suffice.
+11. Try the tutorial, settings, and records from the main menu with the timer at zero. Test fullscreen if available. Try canceling and confirming each in-game menu action.
+12. Start several runs in Easy, Normal, and Hard. Solve using the generated details, verify the Hard hint limit across puzzles, and enter every slot including any leading zero. Check that fast repeats illuminate the key on each tap, that mismatches get the same press feedback, and that closing or restarting clears feedback. After winning, compare the score breakdown and per-mode records, then reload to check persistence.
 
 ## Files and limitations
 
@@ -57,6 +86,7 @@ Enter **7319** at the exit.
 - **script.js** owns the session, panorama controls, inventory, and puzzle logic. The 3D keypad and the accessible keypad share the same validation.
 - **devices.js** builds the A-Frame devices, limits raycasting to visible device controls, draws the world-space displays, and handles scanner animation and inspection. The `deviceLayout` object defines panorama offsets, distance, local tilt, scale, and label placement for each device.
 - **audio.js** owns one gesture-activated audio context, master and channel gains, procedural ambience and effects, visibility handling, and preference storage. All sound is synthesized in the browser.
+- **session.js** owns mode definitions, configuration generation, score calculation, and storage for per-mode records.
 - **assets/** contains the original 6080 × 3040 panorama and the four transparent PNGs.
-- Progress is held in memory and resets on reload. The memory patterns are fixed for grading. The 5–10 minute target depends on player exploration and has not been measured in a first-time playtest.
+- Active progress lives in memory and resets on reload. Classic uses fixed solutions for grading. Fullscreen availability depends on the browser and hosting context.
 - The terminal uses a dialog for typed answers and hints. The device placement is anchored to the photo. Final alignment of the monitor, scanner, and keypad can be tuned in `deviceLayout`.
