@@ -196,3 +196,30 @@ summary { cursor: pointer; color: var(--cyan); }
   #device-feedback { top: 6px; }
   #device-controls { bottom: 5px; padding: 4px; }
 }
+
+#room-atmosphere {
+  position: fixed; inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 43%, #791c2f6e 100%);
+}
+#room-atmosphere[data-signal="accepted"] {
+  background: radial-gradient(ellipse at center, transparent 37%, #1d6f516b 100%);
+}
+#audio-settings-button {
+  padding: .38rem .55rem; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--cyan); background: #172d38; font-size: .75rem;
+}
+#audio-settings-button:hover { border-color: var(--cyan); }
+.volume-controls {
+  display: grid; gap: 7px; margin: 15px 0; font-size: .9rem;
+}
+.volume-controls label {
+  display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+}
+.volume-controls input { accent-color: var(--cyan); }
+.volume-controls input[type="range"] { width: 100%; margin: 0 0 6px; }
+.volume-controls output { color: var(--cyan); }
+.volume-controls .mute-setting { justify-content: flex-start; }
+@media (max-width: 390px) {
+  .hud .brand .eyebrow { display: none; }
+  .telemetry .lock-state { max-width: 55px; }
+}

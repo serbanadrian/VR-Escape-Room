@@ -175,6 +175,8 @@ function createDevices(scene, anchors, actions, motion) {
     const unlocked = status.exitColor === colors.green;
     tint(exitRed, unlocked ? '#542e37' : status.exitColor);
     tint(exitGreen, unlocked ? colors.green : '#294a40');
+    exitRed.object3D.scale.setScalar(unlocked ? 1 : 1 + status.exitPulse * .36);
+    exitGreen.object3D.scale.setScalar(unlocked ? 1 + status.exitPulse * .36 : 1);
     terminalScreen(status.terminalLines, status.terminalColor, status.terminalBackground);
     readerScreen([scan ? 'SCANNING' : status.reader], scan ? colors.amber : status.terminalColor);
     const accepted = status.terminalColor === colors.green;

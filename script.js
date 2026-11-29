@@ -92,6 +92,13 @@ let deviceView = null;
 let scanInProgress = false;
 let exitSignal = 'locked';
 const feedback = byId('device-feedback');
+const audio = createGameAudio();
+const audioSettings = byId('audio-settings');
+const atmosphere = byId('room-atmosphere');
+let roomEffect;
+let victoryTimer;
+let exitSignalAt = -Infinity;
+let monitorBearing = 0;
 
 function timeLabel(ms) {
   const seconds = Math.floor(ms / 1000);
@@ -142,6 +149,7 @@ function updateInventory() {
 function collect(id) {
   if (state.inventory.has(id)) return;
   state.inventory.add(id);
+  audio.play('collect');
   updateInventory();
   updateEvidence();
 }
@@ -169,6 +177,7 @@ function renderItem(id) {
   objectContent.append(makeButton(owned ? (selected ? 'Deselect item' : 'Select item') : 'Collect item', () => {
     if (owned) {
       state.selected = selected ? null : id;
+      audio.play('select');
       updateInventory();
       renderItem(id);
       objectContent.querySelector('button').focus();
@@ -203,6 +212,8 @@ function renderHints(id) {
 function solve(id) {
   if (state.solved.has(id)) return;
   state.solved.add(id);
+  audio.play('answerOK');
+  audio.play('fragment', .29);
   updateEvidence();
   renderPuzzle(id);
   objectDialog.querySelector('[method="dialog"] button').focus();
@@ -220,7 +231,10 @@ function renderAnswerForm(id, label, numeric = true) {
     event.preventDefault();
     const answer = form.querySelector('input').value.trim().toUpperCase();
     if (answer === puzzles[id].answer) solve(id);
-    else objectStatus(puzzles[id].invalid);
+    else {
+      audio.play('answerFail');
+      objectStatus(puzzles[id].invalid);
+    }
   });
   objectContent.append(form);
 }
@@ -256,6 +270,7 @@ function renderTerminal() {
     if (state.selected !== 'card') {
       objectContent.append(makeButton('Select access card', () => {
         state.selected = 'card';
+        audio.play('select');
         updateInventory();
         renderPuzzle('terminal');
         objectContent.querySelector('button').focus();
@@ -292,6 +307,7 @@ function renderCipher() {
 
 function stopMemoryPlayback() {
   clearTimeout(memoryTimer);
+  audio.cancel('memory');
   memoryTimer = null;
   state.memory.entered = 0;
   state.memory.mode = 'ready';
@@ -335,6 +351,7 @@ function playMemory() {
     }
     const key = sequence[index++];
     buttons[key].classList.add('lit');
+    audio.memory(key, true);
     objectStatus(`Signal ${index} · ${memoryKeys[key].name}`);
     memoryTimer = setTimeout(() => {
       buttons[key].classList.remove('lit');
@@ -347,7 +364,9 @@ function playMemory() {
 function pressMemory(index) {
   const memory = state.memory;
   if (memory.mode !== 'input') return;
+  audio.memory(index, false);
   if (index !== memoryPattern[memory.entered]) {
+    audio.play('answerFail', .16);
     stopMemoryPlayback();
     memory.mode = 'retry';
     renderMemory('Signal mismatch. Retry the same round.');
@@ -390,6 +409,7 @@ function openObject(id, fromInventory = false) {
   stopMemoryPlayback();
   activeObject = id;
   const puzzle = puzzles[id];
+  if (!puzzle) audio.play('inspectOpen');
   const location = locations.find((entry) => entry.id === id);
   byId('object-label').textContent = puzzle ? 'Security puzzle / Fragment 0' + puzzle.slot
     : fromInventory ? 'Room 401 / Inventory' : 'Room 401 / ' + location.title;
@@ -406,6 +426,7 @@ function openObject(id, fromInventory = false) {
 
 function closeObject(event) {
   event.preventDefault();
+  if (items[activeObject]) audio.play('inspectClose');
   stopMemoryPlayback();
   activeObject = null;
   objectDialog.close();
@@ -430,6 +451,7 @@ function openKeypad() {
 }
 
 function pressKey(key) {
+  audio.play(key === 'Clear' || key === '⌫' ? 'erase' : 'key');
   exitSignal = 'locked';
   if (key === 'Clear') state.code = '';
   else if (key === '⌫') state.code = state.code.slice(0, -1);
@@ -439,6 +461,7 @@ function pressKey(key) {
 
 function unlock() {
   if (state.phase !== 'playing') return;
+  audio.play('key');
   const guidance = keypadGuidance();
   if (guidance) {
     exitSignal = 'locked';
@@ -454,11 +477,20 @@ function unlock() {
     state.attempts++;
     state.code = '';
     exitSignal = 'denied';
+    exitSignalAt = performance.now();
+    audio.cancel('denied');
+    audio.play('denied');
+    animateAtmosphere('denied');
     renderCode('Access denied. Check the fragment order and try again.');
     return;
   }
   state.phase = 'won';
   exitSignal = 'accepted';
+  exitSignalAt = performance.now();
+  audio.setPlaying(false);
+  audio.play('granted', .07);
+  audio.play('door', .42);
+  audio.play('victory', .83);
   const elapsed = timeLabel(performance.now() - state.startTime);
   byId('timer').textContent = elapsed;
   byId('completion-time').textContent = elapsed;
@@ -468,8 +500,25 @@ function unlock() {
   byId('lock-state').textContent = '● Exit unlocked';
   byId('lock-state').classList.add('unlocked');
   keypad.close();
-  leaveKeypadView(false);
-  victory.showModal();
+  showDeviceFeedback('Override accepted. Exit unlocked.');
+  byId('device-controls').hidden = true;
+  animateAtmosphere('accepted');
+  const showVictory = () => {
+    leaveKeypadView(false);
+    showDeviceFeedback('');
+    victory.showModal();
+  };
+  if (reducedMotion.matches) showVictory();
+  else victoryTimer = setTimeout(showVictory, 830);
+}
+
+function animateAtmosphere(signal) {
+  roomEffect?.cancel();
+  if (reducedMotion.matches) return;
+  atmosphere.dataset.signal = signal;
+  roomEffect = atmosphere.animate?.([{ opacity: 0 }, { opacity: .75, offset: .23 }, { opacity: 0 }], {
+    duration: signal === 'denied' ? 850 : 1000, easing: 'ease-in-out'
+  });
 }
 
 function showDeviceFeedback(message) {
@@ -486,14 +535,17 @@ function presentCard() {
     return;
   }
   if (state.selected !== 'card' || !state.inventory.has('card')) {
+    audio.play('authFail');
     notify(state.inventory.has('card') ? 'Select the staff access card from inventory.' : 'Find the staff access card at the window station.');
     return;
   }
   notify('Scanning staff access card…');
+  audio.play('scan');
   scanInProgress = true;
   devices.beginScan(() => {
     scanInProgress = false;
     state.authenticated = true;
+    audio.play('authOK');
     if (objectDialog.open && activeObject === 'terminal') {
       renderPuzzle('terminal');
       byId('answer-input').focus();
@@ -549,6 +601,43 @@ function useKey(key) {
   else pressKey(key);
 }
 
+function bindAudioSettings() {
+  const channels = ['master', 'ambient', 'effects'];
+  function render() {
+    for (const channel of channels) {
+      byId(channel + '-volume').value = audio.settings[channel];
+      byId(channel + '-level').textContent = audio.settings[channel] + '%';
+    }
+    byId('mute-audio').checked = audio.settings.muted;
+  }
+  if (!audio.available) {
+    byId('audio-status').textContent = 'Web Audio is unavailable in this browser. All puzzles remain playable.';
+  }
+  for (const channel of channels) {
+    byId(channel + '-volume').addEventListener('input', (event) => {
+      audio.save({ [channel]: event.target.valueAsNumber });
+      render();
+    });
+  }
+  byId('mute-audio').addEventListener('change', (event) => audio.save({ muted: event.target.checked }));
+  byId('reset-audio').addEventListener('click', () => {
+    audio.save();
+    render();
+  });
+  byId('audio-settings-button').addEventListener('click', (event) => {
+    if (state.phase !== 'playing') return;
+    stopDrag();
+    if (event.isTrusted) audio.unlock();
+    render();
+    audioSettings.showModal();
+  });
+  // A subsequent gesture can recover audio after a browser interruption.
+  document.addEventListener('pointerdown', (event) => {
+    if (event.isTrusted && state.phase === 'playing') audio.unlock();
+  }, { passive: true });
+  render();
+}
+
 function updateDevices(now) {
   const solved = state.solved.has('terminal');
   const authenticated = state.authenticated;
@@ -563,6 +652,8 @@ function updateDevices(now) {
   const [exit, exitColor] = exitStates[exitSignal];
   devices.update(now, {
     digits: [...state.code.padEnd(4, '·')].join(' '), exit, exitColor,
+    exitPulse: !reducedMotion.matches && (exitSignal === 'denied' || exitSignal === 'accepted')
+      ? Math.sin(Math.PI * Math.max(0, 1 - Math.max(0, now - exitSignalAt) / 750)) : 0,
     terminalLines: solved ? ['CALIBRATION COMPLETE', 'FRAGMENT 02 RECORDED']
       : authenticated ? ['CARD ACCEPTED', '4  7  13  22  34  ?', 'SELECT TO RESPOND']
       : ['ACCESS DENIED', 'PRESENT STAFF CARD'],
@@ -574,6 +665,7 @@ function updateDevices(now) {
 
 function applyView() {
   view.object3D.rotation.set(pitch, yaw, 0, 'YXZ');
+  audio.spatial(Math.sin(yaw - monitorBearing) * .66);
 }
 
 function stopDrag() {
@@ -583,7 +675,12 @@ function stopDrag() {
   room.classList.remove('dragging', 'device-hover');
 }
 
-function startGame() {
+function startGame(event) {
+  clearTimeout(victoryTimer);
+  roomEffect?.cancel();
+  audio.cancel();
+  if (event?.isTrusted) audio.unlock();
+  audio.setPlaying(true);
   leaveKeypadView(false);
   devices.reset();
   scanInProgress = false;
@@ -592,7 +689,7 @@ function startGame() {
   stopMemoryPlayback();
   stopDrag();
   activeObject = null;
-  for (const dialog of [briefing, objectDialog, keypad, victory]) dialog.close();
+  for (const dialog of [briefing, objectDialog, keypad, audioSettings, victory]) dialog.close();
   state = newSession('playing');
   objectContent.replaceChildren();
   objectStatus('');
@@ -713,6 +810,7 @@ function initializeApp() {
     byId('loading').textContent = 'A-Frame could not load. Check your connection and reload this page.';
     return;
   }
+  bindAudioSettings();
 
   for (const key of keypadKeys.filter((value) => value !== 'Submit')) {
     const button = document.createElement('button');
@@ -729,6 +827,7 @@ function initializeApp() {
     if (shown >= puzzles[id].hints.length) return;
     state.hints[id] = shown + 1;
     state.hintsUsed++;
+    audio.play('hint');
     renderHints(id);
     if (byId('next-hint').hidden) objectDialog.querySelector('[method="dialog"] button').focus();
   });
@@ -753,7 +852,7 @@ function initializeApp() {
   }
 
   function worldMode() {
-    if (state.phase !== 'playing' || objectDialog.open || keypad.open) return null;
+    if (state.phase !== 'playing' || objectDialog.open || keypad.open || audioSettings.open) return null;
     return deviceView ? 'keypad' : 'room';
   }
 
@@ -821,6 +920,7 @@ function initializeApp() {
     }
     const anchors = Object.fromEntries(locations.filter(({ id }) => deviceLayout[id])
       .map((location) => [location.id, devicePoint(location)]));
+    monitorBearing = Math.atan2(-anchors.terminal.x, -anchors.terminal.z);
     devices = createDevices(room, anchors, {
       focus: () => focusKeypad(anchors.exit),
       terminal: () => openObject('terminal'),

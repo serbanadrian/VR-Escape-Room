@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
   <script src="devices.js" defer></script>
+  <script src="audio.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -22,6 +23,7 @@
       <a-entity id="view" camera="near: 0.05; far: 150" position="0 0 0"></a-entity>
     </a-scene>
     <div id="hotspots" aria-label="Classroom objects"></div>
+    <div id="room-atmosphere" aria-hidden="true"></div>
     <div id="device-feedback" role="status" hidden></div>
     <nav id="device-controls" aria-label="Keypad view" hidden>
       <button id="leave-device" type="button">Back to room</button>
@@ -34,6 +36,7 @@
         <div><span class="eyebrow">Campus security / Room 401</span><h1>Escape from UPT</h1></div>
       </div>
       <div class="telemetry">
+        <button id="audio-settings-button" type="button" aria-haspopup="dialog">Audio</button>
         <span id="lock-state" class="lock-state">● Exit locked</span>
         <div class="clock"><span class="eyebrow">Elapsed</span><time id="timer">00:00</time></div>
       </div>
@@ -87,6 +90,24 @@
       <div class="actions">
         <form method="dialog"><button>Back</button></form>
         <button id="submit-code" class="primary" type="button">Unlock exit</button>
+      </div>
+    </dialog>
+
+    <dialog id="audio-settings" aria-labelledby="audio-title">
+      <h2 id="audio-title">Audio settings</h2>
+      <p id="audio-status" role="status">Sound is optional. Every puzzle has visual feedback.</p>
+      <div class="volume-controls">
+        <label for="master-volume">Master volume <output id="master-level" for="master-volume"></output></label>
+        <input id="master-volume" type="range" min="0" max="100">
+        <label for="ambient-volume">Ambient volume <output id="ambient-level" for="ambient-volume"></output></label>
+        <input id="ambient-volume" type="range" min="0" max="100">
+        <label for="effects-volume">Sound effects volume <output id="effects-level" for="effects-volume"></output></label>
+        <input id="effects-volume" type="range" min="0" max="100">
+        <label class="mute-setting"><input id="mute-audio" type="checkbox"> Mute audio</label>
+      </div>
+      <div class="actions">
+        <button id="reset-audio" type="button">Reset defaults</button>
+        <form method="dialog"><button class="primary">Done</button></form>
       </div>
     </dialog>
 
