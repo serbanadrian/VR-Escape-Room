@@ -1,0 +1,85 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Escape from UPT – The Locked Classroom</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main>
+    <a-scene id="room" embedded xr-mode-ui="enabled: false"
+      loading-screen="enabled: false" renderer="antialias: true; colorManagement: true">
+      <a-assets><img id="panorama" src="assets/401.jpg" alt=""></a-assets>
+      <a-sphere radius="100" segments-width="64" segments-height="48" scale="-1 1 1"
+        material="shader: flat; src: #panorama; side: back; fog: false"></a-sphere>
+      <a-entity id="view" camera="near: 0.05; far: 150" position="0 0 0"></a-entity>
+    </a-scene>
+    <div id="hotspots" aria-label="Classroom objects"></div>
+
+    <header class="hud">
+      <div class="brand">
+        <span class="seal" aria-hidden="true">UPT</span>
+        <div><span class="eyebrow">Campus security / Room 401</span><h1>Escape from UPT</h1></div>
+      </div>
+      <div class="telemetry">
+        <span id="lock-state" class="lock-state">● Exit locked</span>
+        <div class="clock"><span class="eyebrow">Elapsed</span><time id="timer">00:00</time></div>
+      </div>
+    </header>
+
+    <aside class="evidence" aria-label="Collected clues">
+      <div class="evidence-heading"><h2>Evidence log</h2><span id="progress" aria-live="polite">0 / 4</span></div>
+      <ol id="clue-slots">
+        <li><span>01</span><strong>–</strong></li>
+        <li><span>02</span><strong>–</strong></li>
+        <li><span>03</span><strong>–</strong></li>
+        <li><span>04</span><strong>–</strong></li>
+      </ol>
+      <p>Read the digits in slot order.</p>
+    </aside>
+    <div class="controls"><span>Drag to look</span><span>Click to inspect</span></div>
+
+    <dialog id="briefing" aria-labelledby="briefing-title">
+      <div class="eyebrow">UPT / After-hours access</div>
+      <h2 id="briefing-title">The Locked Classroom</h2>
+      <p>The last lecture ended hours ago. Campus security has sealed Room 401, and the exit terminal needs a four-digit override code.</p>
+      <p>Find the four numbered records around the classroom, then enter their digits at the door.</p>
+      <p id="loading" role="status">Loading classroom…</p>
+      <button id="start" class="primary" type="button" disabled>Begin search</button>
+    </dialog>
+
+    <dialog id="clue-dialog" aria-labelledby="clue-title">
+      <div id="clue-index" class="eyebrow"></div>
+      <h2 id="clue-title"></h2>
+      <img id="clue-image" alt="" width="160" height="160">
+      <p id="clue-description"></p>
+      <div class="record"><span id="clue-status"></span><strong id="clue-digit"></strong></div>
+      <form method="dialog"><button class="primary">Back to classroom</button></form>
+    </dialog>
+
+    <dialog id="keypad" aria-labelledby="keypad-title">
+      <div class="eyebrow">Room 401 / Security terminal</div>
+      <h2 id="keypad-title">Exit keypad</h2>
+      <p>Enter the four-digit override code.</p>
+      <output id="code-display" aria-label="Entered digits">· · · ·</output>
+      <div id="keys" class="keys" aria-label="Numeric keypad"></div>
+      <p id="keypad-status" role="status"></p>
+      <div class="actions">
+        <form method="dialog"><button>Back</button></form>
+        <button id="submit-code" class="primary" type="button">Unlock exit</button>
+      </div>
+    </dialog>
+
+    <dialog id="victory" aria-labelledby="victory-title">
+      <div class="eyebrow success">● Override accepted</div>
+      <h2 id="victory-title">You escaped Room 401</h2>
+      <p>The security lock disengages. The corridor is clear.</p>
+      <div class="record"><span>Completion time</span><strong id="completion-time"></strong></div>
+      <button id="restart" class="primary" type="button">Restart room</button>
+    </dialog>
+  </main>
+</body>
+</html>
