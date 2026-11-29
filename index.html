@@ -30,34 +30,42 @@
       </div>
     </header>
 
-    <aside class="evidence" aria-label="Collected clues">
-      <div class="evidence-heading"><h2>Evidence log</h2><span id="progress" aria-live="polite">0 / 4</span></div>
+    <aside class="evidence" aria-label="Escape progress">
+      <p id="objective" role="status"></p>
+      <div class="evidence-heading"><h2>Code fragments</h2><span id="progress" aria-live="polite">0 / 4</span></div>
       <ol id="clue-slots">
         <li><span>01</span><strong>–</strong></li>
         <li><span>02</span><strong>–</strong></li>
         <li><span>03</span><strong>–</strong></li>
         <li><span>04</span><strong>–</strong></li>
       </ol>
-      <p>Read the digits in slot order.</p>
     </aside>
-    <div class="controls"><span>Drag to look</span><span>Click to inspect</span></div>
+    <aside class="inventory" aria-labelledby="inventory-title">
+      <h2 id="inventory-title">Inventory</h2>
+      <p id="item-selection" aria-live="polite">Empty</p>
+      <div id="items"></div>
+    </aside>
+    <div class="controls"><span>Drag to look</span><span>Select a marker to inspect</span></div>
 
     <dialog id="briefing" aria-labelledby="briefing-title">
       <div class="eyebrow">UPT / After-hours access</div>
       <h2 id="briefing-title">The Locked Classroom</h2>
       <p>The last lecture ended hours ago. Campus security has sealed Room 401, and the exit terminal needs a four-digit override code.</p>
-      <p>Find the four numbered records around the classroom, then enter their digits at the door.</p>
+      <p>Find the access card and solve four security puzzles. Enter the recovered digits in slot order at the door.</p>
       <p id="loading" role="status">Loading classroom…</p>
       <button id="start" class="primary" type="button" disabled>Begin search</button>
     </dialog>
 
-    <dialog id="clue-dialog" aria-labelledby="clue-title">
-      <div id="clue-index" class="eyebrow"></div>
-      <h2 id="clue-title"></h2>
-      <img id="clue-image" alt="" width="160" height="160">
-      <p id="clue-description"></p>
-      <div class="record"><span id="clue-status"></span><strong id="clue-digit"></strong></div>
-      <form method="dialog"><button class="primary">Back to classroom</button></form>
+    <dialog id="object-dialog" aria-labelledby="object-title">
+      <div id="object-label" class="eyebrow"></div>
+      <h2 id="object-title"></h2>
+      <div id="object-content"></div>
+      <p id="object-status" role="status"></p>
+      <div id="hint-panel" hidden>
+        <button id="next-hint" type="button">Show a hint</button>
+        <ol id="hint-list" aria-live="polite"></ol>
+      </div>
+      <form method="dialog"><button type="submit">Back to classroom</button></form>
     </dialog>
 
     <dialog id="keypad" aria-labelledby="keypad-title">
@@ -78,6 +86,11 @@
       <h2 id="victory-title">You escaped Room 401</h2>
       <p>The security lock disengages. The corridor is clear.</p>
       <div class="record"><span>Completion time</span><strong id="completion-time"></strong></div>
+      <dl class="results">
+        <div><dt>Puzzles solved</dt><dd id="completion-puzzles"></dd></div>
+        <div><dt>Hints used</dt><dd id="completion-hints"></dd></div>
+        <div><dt>Incorrect final codes</dt><dd id="completion-attempts"></dd></div>
+      </dl>
       <button id="restart" class="primary" type="button">Restart room</button>
     </dialog>
   </main>
